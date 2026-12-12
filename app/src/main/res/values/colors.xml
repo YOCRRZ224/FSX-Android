@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="fsx_black">#FF000000</color>
+    <color name="fsx_near_black">#FF0A0A0A</color>
+    <color name="fsx_surface">#FF141414</color>
+    <color name="fsx_text_primary">#FFFFFFFF</color>
+    <color name="fsx_text_secondary">#FFB3B3B3</color>
+    <color name="fsx_accent">#FFFFFFFF</color>
+    <color name="splash_background">#FF000000</color>
+</resources>

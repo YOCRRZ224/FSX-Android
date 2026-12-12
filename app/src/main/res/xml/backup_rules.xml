@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <include domain="sharedpref" path="." />
+    <include domain="database" path="fsx_database" />
+    <exclude domain="database" path="fsx_database-journal" />
+    <exclude domain="database" path="fsx_database-wal" />
+    <exclude domain="database" path="fsx_database-shm" />
+    <exclude domain="file" path="cache/" />
+</full-backup-content>
