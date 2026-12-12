@@ -137,7 +137,7 @@ class QueueManagerTest {
 
     @Nested
     inner class RepeatCycle {
-        @Test fun `cycles OFF -> ALL -> ONE -> OFF`() {
+        @Test fun `cycles OFF to ALL to ONE to OFF`() {
             assertThat(queueManager.state.value.repeatMode).isEqualTo(RepeatMode.OFF)
             queueManager.cycleRepeatMode()
             assertThat(queueManager.state.value.repeatMode).isEqualTo(RepeatMode.ALL)

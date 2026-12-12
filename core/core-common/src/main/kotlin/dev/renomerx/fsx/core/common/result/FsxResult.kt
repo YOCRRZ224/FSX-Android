@@ -32,11 +32,6 @@ sealed interface FsxResult<out T> {
         else -> null
     }
 
-    fun getOrDefault(default: @UnsafeVariance T): T = when (this) {
-        is Success -> data
-        else -> default
-    }
-
     fun <R> map(transform: (T) -> R): FsxResult<R> = when (this) {
         is Success -> Success(transform(data))
         is Error -> this
@@ -62,6 +57,11 @@ enum class ErrorCode {
     PROVIDER_UNAVAILABLE,
     TIMEOUT,
     CANCELLED,
+}
+
+fun <T> FsxResult<T>.getOrDefault(default: T): T = when (this) {
+    is FsxResult.Success -> data
+    else -> default
 }
 
 /**

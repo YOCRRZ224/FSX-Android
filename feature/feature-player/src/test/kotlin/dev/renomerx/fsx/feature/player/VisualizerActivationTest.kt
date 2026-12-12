@@ -60,9 +60,10 @@ class VisualizerActivationTest {
 
     @Test fun `tint color updates correctly`() {
         val originalTint = state.tintColor
-        state.tintColor  = android.graphics.Color.RED
+        val red = 0xFFFF0000.toInt()
+        state.tintColor = red
         assertThat(state.tintColor).isNotEqualTo(originalTint)
-        assertThat(state.tintColor).isEqualTo(android.graphics.Color.RED)
+        assertThat(state.tintColor).isEqualTo(red)
     }
 
     @Test fun `blob points always produce finite coordinates`() {

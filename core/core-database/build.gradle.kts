@@ -3,7 +3,6 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
-    alias(libs.plugins.room)
 }
 
 android {
@@ -23,10 +22,26 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+}
 
-    room {
-        schemaDirectory("$projectDir/schemas")
+ksp {
+    val rawSchemasDir = file("$projectDir/schemas")
+    val resolvedSchemaPath = if (
+        rawSchemasDir.absolutePath.any { it.isWhitespace() } &&
+        System.getProperty("os.name").lowercase().contains("win")
+    ) {
+        runCatching {
+            val proc = ProcessBuilder("cmd", "/c", "for %I in (\"${rawSchemasDir.absolutePath}\") do @echo %~sI")
+                .redirectErrorStream(true)
+                .start()
+            val shortPath = proc.inputStream.bufferedReader().readText().trim()
+            proc.waitFor()
+            shortPath.takeIf { it.isNotBlank() && !it.any(Char::isWhitespace) }
+        }.getOrNull() ?: rawSchemasDir.absolutePath
+    } else {
+        rawSchemasDir.absolutePath
     }
+    arg("room.schemaLocation", resolvedSchemaPath)
 }
 
 dependencies {
