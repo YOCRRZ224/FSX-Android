@@ -91,6 +91,8 @@ private val LightScheme = lightColorScheme(
 @Composable
 fun FsxTheme(
     themeMode: FsxThemeMode = FsxThemeMode.DARK,
+    reducedMotion: Boolean = false,
+    lowPowerRendering: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -129,10 +131,17 @@ fun FsxTheme(
         }
     }
 
-    CompositionLocalProvider(LocalFsxColors provides ext) {
+    CompositionLocalProvider(
+        LocalFsxColors provides ext,
+        LocalFsxMotion provides FsxMotionConfig(
+            reducedMotion = reducedMotion,
+            lowPowerRendering = lowPowerRendering,
+        ),
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography  = FsxTypography,
+            shapes      = FsxMaterialShapes,
             content     = content,
         )
     }

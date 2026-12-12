@@ -6,8 +6,7 @@ package dev.renomerx.fsx.feature.player
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.drawable.BitmapDrawable
+import android.util.LruCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.palette.graphics.Palette
@@ -15,6 +14,7 @@ import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
+import coil3.toBitmap
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.renomerx.fsx.core.ui.artwork.ArtworkUtils
 import kotlinx.coroutines.Dispatchers
@@ -39,24 +39,26 @@ data class ArtworkColors(
 class ArtworkColorExtractor @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
-    private val cache = mutableMapOf<String, ArtworkColors>()
+    private val cache = LruCache<String, ArtworkColors>(MAX_CACHE_ENTRIES)
+
+    companion object {
+        private const val MAX_CACHE_ENTRIES = 64
+    }
 
     suspend fun extractColors(artworkUri: String?): ArtworkColors =
         withContext(Dispatchers.IO) {
             val key = artworkUri ?: "default"
-            cache[key]?.let { return@withContext it }
+            cache.get(key)?.let { return@withContext it }
 
             val resolvedUri = ArtworkUtils.resolveArtworkUri(artworkUri)
-            val colors      = try {
+            val colors = try {
                 val request = ImageRequest.Builder(context)
                     .data(resolvedUri)
-                    .size(64, 64)  // Small sample — fast
+                    .size(64, 64)
                     .allowHardware(false)
                     .build()
                 val result = context.imageLoader.execute(request)
-                val bitmap = (result as? SuccessResult)
-                    ?.image
-                    ?.let { (it as? BitmapDrawable)?.bitmap }
+                val bitmap = (result as? SuccessResult)?.image?.toBitmap()
 
                 if (bitmap != null) extractFromBitmap(bitmap)
                 else defaultColors()
@@ -64,37 +66,36 @@ class ArtworkColorExtractor @Inject constructor(
                 defaultColors()
             }
 
-            cache[key] = colors
+            cache.put(key, colors)
             colors
         }
 
     private fun extractFromBitmap(bitmap: Bitmap): ArtworkColors {
-        val palette  = Palette.from(bitmap).generate()
+        val palette = Palette.from(bitmap).maximumColorCount(12).generate()
         val fallback = Color(0xFF1A1A1A).toArgb()
 
-        val dominant    = Color(palette.getDominantColor(fallback))
-        val vibrant     = Color(palette.getVibrantColor(
-            palette.getDarkVibrantColor(fallback)
-        ))
+        val dominant = Color(palette.getDominantColor(fallback))
+        val vibrant = Color(palette.getVibrantColor(palette.getDarkVibrantColor(fallback)))
         val darkVibrant = Color(palette.getDarkVibrantColor(fallback))
-        val muted       = Color(palette.getMutedColor(fallback))
+        val muted = Color(palette.getMutedColor(fallback))
 
-        // Ensure the vibrant color is dark enough for backgrounds
         val bgColor = darkVibrant.copy(
-            red   = darkVibrant.red   * 0.5f,
+            red = darkVibrant.red * 0.5f,
             green = darkVibrant.green * 0.5f,
-            blue  = darkVibrant.blue  * 0.5f,
+            blue = darkVibrant.blue * 0.5f,
         )
 
         return ArtworkColors(
-            dominant    = dominant,
-            vibrant     = vibrant,
+            dominant = dominant,
+            vibrant = vibrant,
             darkVibrant = bgColor,
-            muted       = muted,
+            muted = muted,
         )
     }
 
     private fun defaultColors() = ArtworkColors()
 
-    fun clearCache() { cache.clear() }
+    fun clearCache() {
+        cache.evictAll()
+    }
 }

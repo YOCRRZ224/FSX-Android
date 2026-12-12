@@ -106,4 +106,10 @@ interface DownloadJobDao {
 
     @Query("SELECT COUNT(*) FROM download_jobs WHERE status IN ('QUEUED','RESOLVING','DOWNLOADING','VERIFYING','IMPORTING')")
     suspend fun getActiveCount(): Int
+
+    @Query("SELECT COUNT(*) FROM download_jobs WHERE status IN ('RESOLVING','DOWNLOADING','VERIFYING','IMPORTING')")
+    suspend fun getRunningCount(): Int
+
+    @Query("SELECT * FROM download_jobs WHERE status = 'QUEUED' ORDER BY created_at ASC LIMIT 1")
+    suspend fun getNextQueuedJob(): DownloadJobEntity?
 }

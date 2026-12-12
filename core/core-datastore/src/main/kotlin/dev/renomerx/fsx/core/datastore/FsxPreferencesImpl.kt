@@ -52,6 +52,10 @@ class FsxPreferencesImpl @Inject constructor(
         val EXCLUDED     = stringSetPreferencesKey("excluded_folders")
         val SLEEP_TIMER  = intPreferencesKey("sleep_timer")
         val ONBOARDING   = booleanPreferencesKey("onboarding")
+        val LOW_POWER    = booleanPreferencesKey("low_power_rendering")
+        val REDUCED_MOT  = booleanPreferencesKey("reduced_motion")
+        val MAX_DL_MB    = intPreferencesKey("max_download_size_mb")
+        val SPOTIDOWN_ON = booleanPreferencesKey("spotidown_candidate_enabled")
     }
 
     private inline fun <reified T : Enum<T>> Flow<Preferences>.enumPref(
@@ -170,5 +174,25 @@ class FsxPreferencesImpl @Inject constructor(
     override val hasCompletedOnboarding = ds.data.map { it[K.ONBOARDING] ?: false }
     override suspend fun setOnboardingCompleted() {
         ds.edit { it[K.ONBOARDING] = true }
+    }
+
+    override val lowPowerRendering = ds.data.map { it[K.LOW_POWER] ?: false }
+    override suspend fun setLowPowerRendering(enabled: Boolean) {
+        ds.edit { it[K.LOW_POWER] = enabled }
+    }
+
+    override val reducedMotion = ds.data.map { it[K.REDUCED_MOT] ?: false }
+    override suspend fun setReducedMotion(enabled: Boolean) {
+        ds.edit { it[K.REDUCED_MOT] = enabled }
+    }
+
+    override val maxDownloadSizeMb = ds.data.map { it[K.MAX_DL_MB] ?: 150 }
+    override suspend fun setMaxDownloadSizeMb(limitMb: Int) {
+        ds.edit { it[K.MAX_DL_MB] = limitMb.coerceIn(10, 2048) }
+    }
+
+    override val spotidownCandidateEnabled = ds.data.map { it[K.SPOTIDOWN_ON] ?: false }
+    override suspend fun setSpotidownCandidateEnabled(enabled: Boolean) {
+        ds.edit { it[K.SPOTIDOWN_ON] = enabled }
     }
 }

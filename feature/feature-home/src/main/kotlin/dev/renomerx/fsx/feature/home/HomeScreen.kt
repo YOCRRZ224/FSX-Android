@@ -191,19 +191,32 @@ private fun HomeHero(
 ) {
     val song    = playerState.currentSong
     val artwork = ArtworkUtils.resolveArtworkUri(song?.artworkUri)
+    val motion  = dev.renomerx.fsx.core.ui.theme.LocalFsxMotion.current
+    val shouldAnimateHero = playerState.isPlaying && !motion.reducedMotion && !motion.lowPowerRendering
 
-    val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
-        initialValue  = 1f,
-        targetValue   = 1.04f,
-        animationSpec = infiniteRepeatable(tween(2000, easing = EaseInOutSine), RepeatMode.Reverse),
-        label         = "pulse",
-    )
+    val pulse = if (shouldAnimateHero) {
+        val animated by rememberInfiniteTransition(label = "pulse").animateFloat(
+            initialValue  = 1f,
+            targetValue   = 1.04f,
+            animationSpec = infiniteRepeatable(tween(2000, easing = EaseInOutSine), RepeatMode.Reverse),
+            label         = "pulse",
+        )
+        animated
+    } else {
+        1f
+    }
+
+    val heroImageModifier = if (motion.lowPowerRendering) {
+        Modifier.fillMaxSize()
+    } else {
+        Modifier.fillMaxSize().scale(pulse).blur(48.dp)
+    }
 
     Box(modifier = Modifier.fillMaxWidth().height(340.dp)) {
         AsyncImage(
             model              = artwork,
             contentDescription = null,
-            modifier           = Modifier.fillMaxSize().scale(pulse).blur(60.dp),
+            modifier           = heroImageModifier,
             contentScale       = ContentScale.Crop,
             error              = rememberAsyncImagePainter(ArtworkUtils.DEFAULT_ARTWORK_URI),
             fallback           = rememberAsyncImagePainter(ArtworkUtils.DEFAULT_ARTWORK_URI),
