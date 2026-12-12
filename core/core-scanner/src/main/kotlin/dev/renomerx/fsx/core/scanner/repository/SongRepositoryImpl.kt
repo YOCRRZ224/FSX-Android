@@ -49,15 +49,15 @@ class SongRepositoryImpl @Inject constructor(
         }
 
     override fun getAllFolders(): Flow<List<Folder>> =
-        songDao.getAllFolders().map { paths ->
-            paths.mapIndexed { i, path ->
+        songDao.getFolderSummaries().map { summaries ->
+            summaries.mapIndexed { i, summary ->
                 Folder(
-                    id        = i.toLong(),
-                    path      = path,
-                    name      = File(path).name,
-                    songCount = 0,
+                    id = i.toLong(),
+                    path = summary.folderPath,
+                    name = File(summary.folderPath).name.ifBlank { summary.folderPath },
+                    songCount = summary.songCount,
                     isExcluded = false,
-                    isPinned   = false,
+                    isPinned = false,
                 )
             }
         }

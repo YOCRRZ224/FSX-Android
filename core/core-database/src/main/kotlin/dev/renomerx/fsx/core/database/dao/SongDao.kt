@@ -10,6 +10,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import androidx.room.Upsert
 import dev.renomerx.fsx.core.database.entity.SongEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -22,14 +23,20 @@ interface SongDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insertAllSync(songs: List<SongEntity>)
 
+    @Upsert
+    fun upsertAllSync(songs: List<SongEntity>)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(song: SongEntity)
 
-    @Query("SELECT * FROM songs WHERE is_hidden = 0 ORDER BY sort_title ASC")
+    @Query("SELECT * FROM songs WHERE is_hidden = 0 AND is_available = 1 ORDER BY sort_title ASC")
     fun getAllSongs(): Flow<List<SongEntity>>
 
-    @Query("SELECT * FROM songs WHERE is_hidden = 0 ORDER BY sort_title ASC")
+    @Query("SELECT * FROM songs WHERE is_hidden = 0 AND is_available = 1 ORDER BY sort_title ASC")
     suspend fun getAllSongsSync(): List<SongEntity>
+
+    @Query("SELECT * FROM songs")
+    fun getAllSongsIncludingUnavailableSync(): List<SongEntity>
 
     @Query("SELECT * FROM songs WHERE id = :id")
     suspend fun getSongById(id: Long): SongEntity?
@@ -40,43 +47,43 @@ interface SongDao {
     @Query("SELECT * FROM songs WHERE id IN (:ids)")
     suspend fun getSongsByIds(ids: List<Long>): List<SongEntity>
 
-    @Query("SELECT COUNT(*) FROM songs WHERE is_hidden = 0")
+    @Query("SELECT COUNT(*) FROM songs WHERE is_hidden = 0 AND is_available = 1")
     fun getSongCount(): Flow<Int>
 
-    @Query("SELECT COUNT(*) FROM songs WHERE is_hidden = 0")
+    @Query("SELECT COUNT(*) FROM songs WHERE is_hidden = 0 AND is_available = 1")
     suspend fun getSongCountSync(): Int
 
-    @Query("SELECT * FROM songs WHERE album_id = :albumId AND is_hidden = 0 ORDER BY disc_number ASC, track_number ASC")
+    @Query("SELECT * FROM songs WHERE album_id = :albumId AND is_hidden = 0 AND is_available = 1 ORDER BY disc_number ASC, track_number ASC")
     fun getSongsByAlbumId(albumId: Long): Flow<List<SongEntity>>
 
-    @Query("SELECT * FROM songs WHERE artist_name = :artistName AND is_hidden = 0 ORDER BY sort_title ASC")
+    @Query("SELECT * FROM songs WHERE artist_name = :artistName AND is_hidden = 0 AND is_available = 1 ORDER BY sort_title ASC")
     fun getSongsByArtistName(artistName: String): Flow<List<SongEntity>>
 
-    @Query("SELECT * FROM songs WHERE genre = :genre AND is_hidden = 0 ORDER BY sort_title ASC")
+    @Query("SELECT * FROM songs WHERE genre = :genre AND is_hidden = 0 AND is_available = 1 ORDER BY sort_title ASC")
     fun getSongsByGenre(genre: String): Flow<List<SongEntity>>
 
-    @Query("SELECT * FROM songs WHERE folder_path = :folderPath AND is_hidden = 0 ORDER BY file_name ASC")
+    @Query("SELECT * FROM songs WHERE folder_path = :folderPath AND is_hidden = 0 AND is_available = 1 ORDER BY file_name ASC")
     fun getSongsByFolder(folderPath: String): Flow<List<SongEntity>>
 
-    @Query("SELECT * FROM songs WHERE is_favorite = 1 AND is_hidden = 0 ORDER BY favorite_date DESC")
+    @Query("SELECT * FROM songs WHERE is_favorite = 1 AND is_hidden = 0 AND is_available = 1 ORDER BY favorite_date DESC")
     fun getFavoriteSongs(): Flow<List<SongEntity>>
 
     @Query("UPDATE songs SET is_favorite = :isFav, favorite_date = :date WHERE id = :id")
     suspend fun setFavorite(id: Long, isFav: Boolean, date: Long?)
 
-    @Query("SELECT * FROM songs WHERE is_hidden = 0 ORDER BY date_added DESC LIMIT :limit")
+    @Query("SELECT * FROM songs WHERE is_hidden = 0 AND is_available = 1 ORDER BY date_added DESC LIMIT :limit")
     fun getRecentlyAdded(limit: Int = 50): Flow<List<SongEntity>>
 
-    @Query("SELECT * FROM songs WHERE last_played IS NOT NULL AND is_hidden = 0 ORDER BY last_played DESC LIMIT :limit")
+    @Query("SELECT * FROM songs WHERE last_played IS NOT NULL AND is_hidden = 0 AND is_available = 1 ORDER BY last_played DESC LIMIT :limit")
     fun getRecentlyPlayed(limit: Int = 50): Flow<List<SongEntity>>
 
-    @Query("SELECT * FROM songs WHERE play_count > 0 AND is_hidden = 0 ORDER BY play_count DESC LIMIT :limit")
+    @Query("SELECT * FROM songs WHERE play_count > 0 AND is_hidden = 0 AND is_available = 1 ORDER BY play_count DESC LIMIT :limit")
     fun getMostPlayed(limit: Int = 50): Flow<List<SongEntity>>
 
     @Query("UPDATE songs SET play_count = play_count + 1, last_played = :ts WHERE id = :id")
     suspend fun incrementPlayCount(id: Long, ts: Long)
 
-    @Query("SELECT * FROM songs WHERE is_hidden = 0 AND (search_normalized LIKE '%' || :q || '%' OR title LIKE '%' || :q || '%' OR artist_name LIKE '%' || :q || '%') ORDER BY sort_title ASC LIMIT :limit")
+    @Query("SELECT * FROM songs WHERE is_hidden = 0 AND is_available = 1 AND (search_normalized LIKE '%' || :q || '%' OR title LIKE '%' || :q || '%' OR artist_name LIKE '%' || :q || '%') ORDER BY sort_title ASC LIMIT :limit")
     suspend fun searchSongs(q: String, limit: Int = 100): List<SongEntity>
 
     @Update
@@ -88,6 +95,27 @@ interface SongDao {
     @Query("DELETE FROM songs WHERE id IN (:ids)")
     suspend fun deleteByIds(ids: List<Long>)
 
+    @Query("DELETE FROM songs WHERE id IN (:ids)")
+    fun deleteByIdsSync(ids: List<Long>)
+
+    @Query("UPDATE songs SET is_available = 0 WHERE id IN (:ids)")
+    fun markUnavailableSync(ids: List<Long>)
+
+    @Query("UPDATE playlist_songs SET song_id = :newId WHERE song_id = :oldId")
+    fun remapSongIdInPlaylistsSync(oldId: Long, newId: Long)
+
+    @Query("UPDATE play_history SET song_id = :newId WHERE song_id = :oldId")
+    fun remapSongIdInHistorySync(oldId: Long, newId: Long)
+
+    @Query("UPDATE lyrics_cache SET song_id = :newId WHERE song_id = :oldId")
+    fun remapSongIdInLyricsSync(oldId: Long, newId: Long)
+
+    @Query("UPDATE queue_items SET song_id = :newId WHERE song_id = :oldId")
+    fun remapSongIdInQueueSync(oldId: Long, newId: Long)
+
+    @Query("UPDATE queue_state SET current_song_id = :newId WHERE current_song_id = :oldId")
+    fun remapSongIdInQueueStateSync(oldId: Long, newId: Long)
+
     @Query("DELETE FROM songs")
     suspend fun deleteAll()
 
@@ -97,12 +125,20 @@ interface SongDao {
     @Query("SELECT id FROM songs")
     suspend fun getAllSongIds(): List<Long>
 
-    @Query("SELECT DISTINCT folder_path FROM songs WHERE is_hidden = 0 ORDER BY folder_path ASC")
+    @Query("SELECT DISTINCT folder_path FROM songs WHERE is_hidden = 0 AND is_available = 1 ORDER BY folder_path ASC")
     fun getAllFolders(): Flow<List<String>>
 
-    @Query("SELECT SUM(file_size) FROM songs WHERE is_hidden = 0")
+    @Query("SELECT folder_path AS folderPath, COUNT(*) AS songCount FROM songs WHERE is_hidden = 0 AND is_available = 1 GROUP BY folder_path ORDER BY folder_path ASC")
+    fun getFolderSummaries(): Flow<List<FolderSummary>>
+
+    @Query("SELECT SUM(file_size) FROM songs WHERE is_hidden = 0 AND is_available = 1")
     fun getTotalSize(): Flow<Long?>
 
-    @Query("SELECT SUM(duration) FROM songs WHERE is_hidden = 0")
+    @Query("SELECT SUM(duration) FROM songs WHERE is_hidden = 0 AND is_available = 1")
     fun getTotalDuration(): Flow<Long?>
 }
+
+data class FolderSummary(
+    val folderPath: String,
+    val songCount: Int,
+)

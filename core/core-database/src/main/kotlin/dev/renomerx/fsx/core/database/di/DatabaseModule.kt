@@ -10,7 +10,9 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import dev.renomerx.fsx.core.database.DbTransactionRunner
 import dev.renomerx.fsx.core.database.FsxDatabase
+import dev.renomerx.fsx.core.database.RoomTransactionRunner
 import dev.renomerx.fsx.core.database.dao.AlbumDao
 import dev.renomerx.fsx.core.database.dao.ArtistDao
 import dev.renomerx.fsx.core.database.dao.HistoryDao
@@ -29,6 +31,11 @@ object DatabaseModule {
     @Singleton
     fun provideDatabase(@ApplicationContext ctx: Context): FsxDatabase =
         FsxDatabase.getDatabase(ctx)
+
+    @Provides
+    @Singleton
+    fun provideTransactionRunner(db: FsxDatabase): DbTransactionRunner =
+        RoomTransactionRunner(db)
 
     @Provides fun provideSongDao(db: FsxDatabase): SongDao               = db.songDao()
     @Provides fun provideAlbumDao(db: FsxDatabase): AlbumDao             = db.albumDao()

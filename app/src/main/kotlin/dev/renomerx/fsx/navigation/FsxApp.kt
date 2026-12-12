@@ -154,7 +154,12 @@ fun FsxApp(modifier: Modifier = Modifier) {
                     )
                 }
                 composable("playlists") {
-                    PlaylistsScreen()
+                    PlaylistsScreen(
+                        onPlaySongs = { songs, index ->
+                            playerViewModel.playQueue(songs, index)
+                            showFullPlayer = true
+                        },
+                    )
                 }
             }
         }

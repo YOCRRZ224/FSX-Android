@@ -72,5 +72,11 @@ fun SongEntity.toDomain(): Song {
         isFavorite       = isFavorite,
         favoriteDate     = favoriteDate,
         isHidden         = isHidden,
+        volumeName       = volumeName,
+        relativePath     = relativePath,
+        isAvailable      = isAvailable,
+        lastSeenAt       = lastSeenAt,
+        sourceProvider   = sourceProvider,
+        sourceTrackId    = sourceTrackId,
     )
 }
