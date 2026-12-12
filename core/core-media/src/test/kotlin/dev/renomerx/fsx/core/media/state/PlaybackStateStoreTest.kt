@@ -37,4 +37,21 @@ class PlaybackStateStoreTest {
         assertThat(state.repeatMode).isEqualTo(RepeatMode.ALL)
         assertThat(state.queueSongIds).containsExactly(1L, 2L, 3L, 42L, 5L).inOrder()
     }
+
+    @Test fun `isMeaningfullyDifferentFrom throttles small position ticks`() {
+        val base = PersistedPlaybackState(
+            currentSongId = 10L,
+            currentPosition = 10_000L,
+            currentIndex = 1,
+            queueSongIds = listOf(5L, 10L, 15L),
+        )
+        val minorTick = base.copy(currentPosition = 10_500L)
+        val majorSeek = base.copy(currentPosition = 15_000L)
+        val trackChange = base.copy(currentSongId = 15L, currentIndex = 2)
+
+        assertThat(minorTick.isMeaningfullyDifferentFrom(base)).isFalse()
+        assertThat(majorSeek.isMeaningfullyDifferentFrom(base)).isTrue()
+        assertThat(trackChange.isMeaningfullyDifferentFrom(base)).isTrue()
+        assertThat(base.isMeaningfullyDifferentFrom(null)).isTrue()
+    }
 }

@@ -1,5 +1,6 @@
 package dev.renomerx.fsx.feature.player
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
@@ -42,6 +43,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -83,6 +85,8 @@ fun FullPlayerScreen(
     val song    = uiState.currentSong
     val artwork = ArtworkUtils.resolveArtworkUri(song?.artworkUri)
     var swipeDx by remember { mutableFloatStateOf(0f) }
+
+    BackHandler(enabled = true, onBack = onCollapse)
 
     Box(
         modifier = modifier.fillMaxSize().background(Color(0xFF050505))
