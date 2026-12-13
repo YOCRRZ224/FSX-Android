@@ -3,7 +3,7 @@
 > A premium, open-source native Android music player.
 
 **Developer:** Renomerx
-**GitHub:** https://github.com/renomerx/fsx
+**GitHub:** https://github.com/renomerx/FSX-Android
 **Handle:** @renomerx
 
 ## Features
@@ -20,8 +20,8 @@
 
 ## Build
 ```bash
-git clone https://github.com/renomerx/fsx.git
-cd fsx
+git clone https://github.com/renomerx/FSX-Android.git
+cd FSX-Android
 ./gradlew assembleDebug
 
 Requires Android Studio Ladybug (2024.2+)
