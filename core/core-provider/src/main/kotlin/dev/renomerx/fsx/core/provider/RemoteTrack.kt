@@ -1,3 +1,7 @@
+/*
+ * Copyright (C) 2024 Renomerx
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
 package dev.renomerx.fsx.core.provider
 
 data class RemoteTrack(
@@ -21,11 +25,15 @@ data class RemoteTrack(
     val fileFormat  : String?,
     val attribution : String,
     val score       : Float = 0f,
+    val trackNumber : Int? = null,
+    val explicit    : Boolean = false,
+    val matchConfidence: MatchConfidence = MatchConfidence.UNVERIFIED,
 )
 
 enum class ProviderType {
     SPOTIFY,
     JAMENDO,
+    SPOTIDOWN,
     SOUNDCLOUD,
     LOCAL,
     UNKNOWN,

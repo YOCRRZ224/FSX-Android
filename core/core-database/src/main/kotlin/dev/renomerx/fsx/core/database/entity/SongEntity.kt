@@ -24,6 +24,9 @@ import androidx.room.PrimaryKey
         Index("is_favorite"),
         Index("genre"),
         Index("search_normalized"),
+        Index("content_uri"),
+        Index("file_path"),
+        Index("is_available"),
     ]
 )
 data class SongEntity(
@@ -145,4 +148,22 @@ data class SongEntity(
 
     @ColumnInfo(name = "search_normalized")
     val searchNormalized: String,
+
+    @ColumnInfo(name = "volume_name")
+    val volumeName: String? = null,
+
+    @ColumnInfo(name = "relative_path")
+    val relativePath: String? = null,
+
+    @ColumnInfo(name = "is_available", defaultValue = "1")
+    val isAvailable: Boolean = true,
+
+    @ColumnInfo(name = "last_seen_at", defaultValue = "0")
+    val lastSeenAt: Long = 0L,
+
+    @ColumnInfo(name = "source_provider")
+    val sourceProvider: String? = null,
+
+    @ColumnInfo(name = "source_track_id")
+    val sourceTrackId: String? = null,
 )

@@ -36,4 +36,6 @@ dependencies {
     implementation(libs.bundles.room)
     implementation(libs.datastore.preferences)
     implementation(libs.core.ktx)
+
+    testImplementation(libs.bundles.testing)
 }

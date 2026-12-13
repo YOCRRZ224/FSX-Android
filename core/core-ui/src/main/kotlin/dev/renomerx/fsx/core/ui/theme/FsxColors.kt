@@ -39,9 +39,12 @@ object FsxColors {
     val ControlInactive = Color(0xFF666666)
     val ControlDimmed = Color(0xFF404040)
 
-    // === Accent (default monochrome, overridden by artwork palette) ===
+    // === Accent (FSX signature emerald-green + OLED-safe neutrals) ===
     val AccentDefault = Color(0xFFFFFFFF)
     val AccentSecondary = Color(0xFFB3B3B3)
+    val EmeraldAccent = Color(0xFF1DB954)
+    val EmeraldBright = Color(0xFF1ED760)
+    val EmeraldSubtle = Color(0x261DB954)
 
     // === Semantic ===
     val FavoriteActive = Color(0xFFFF4081)

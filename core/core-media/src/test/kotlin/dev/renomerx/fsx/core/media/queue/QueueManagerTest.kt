@@ -53,6 +53,27 @@ class QueueManagerTest {
         @Test fun `empty queue sets index -1 safely`() {
             queueManager.setQueue(emptyList())
             assertThat(queueManager.state.value.isEmpty).isTrue()
+            assertThat(queueManager.state.value.currentIndex).isEqualTo(-1)
+        }
+
+        @Test fun `out-of-bounds removeAt and moveItem do not throw`() {
+            queueManager.setQueue((1L..3L).map { makeSong(it) }, 1)
+            queueManager.removeAt(-1)
+            queueManager.removeAt(99)
+            queueManager.moveItem(-1, 2)
+            queueManager.moveItem(0, 99)
+            assertThat(queueManager.state.value.activeQueue).hasSize(3)
+            assertThat(queueManager.state.value.currentIndex).isEqualTo(1)
+        }
+
+        @Test fun `addNext inserts after current track and survives unshuffle`() {
+            queueManager.setQueue((1L..3L).map { makeSong(it) }, 0)
+            queueManager.toggleShuffle()
+            queueManager.addNext(makeSong(50L))
+            assertThat(queueManager.state.value.activeQueue[1].id).isEqualTo(50L)
+
+            queueManager.toggleShuffle()
+            assertThat(queueManager.state.value.originalQueue.map { it.id }).contains(50L)
         }
     }
 
@@ -137,7 +158,7 @@ class QueueManagerTest {
 
     @Nested
     inner class RepeatCycle {
-        @Test fun `cycles OFF -> ALL -> ONE -> OFF`() {
+        @Test fun `cycles OFF to ALL to ONE to OFF`() {
             assertThat(queueManager.state.value.repeatMode).isEqualTo(RepeatMode.OFF)
             queueManager.cycleRepeatMode()
             assertThat(queueManager.state.value.repeatMode).isEqualTo(RepeatMode.ALL)

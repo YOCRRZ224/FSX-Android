@@ -1,10 +1,12 @@
 # Android / Gradle
 *.iml
 .gradle/
+.kotlin/
 local.properties
 .idea/
 .DS_Store
 build/
+**/build/
 captures/
 .externalNativeBuild/
 .cxx/
@@ -26,16 +28,7 @@ Desktop.ini
 .vscode/settings.json
 .vscode/launch.json
 
-# Logs
-*.log.gradle/
-.idea/
-build/
-**/build/
-local.properties
-*.iml
-*.apk
-*.aab
-*.jks
-*.keystore
+# Logs & Secrets
+*.log
 .env
 .env.*

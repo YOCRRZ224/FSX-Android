@@ -1,59 +1,51 @@
-/*
- * Copyright (C) 2024 Renomerx
- * SPDX-License-Identifier: GPL-3.0-or-later
- */
-
 package dev.renomerx.fsx.core.common.result
 
 import com.google.common.truth.Truth.assertThat
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 
 class FsxResultTest {
 
     @Test
-    fun `Success contains data`() {
-        val result: FsxResult<String> = FsxResult.Success("hello")
-        assertThat(result.isSuccess).isTrue()
-        assertThat(result.getOrNull()).isEqualTo("hello")
+    fun `retryable error codes classify transient vs permanent errors`() {
+        assertThat(ErrorCode.NETWORK_ERROR.isRetryable).isTrue()
+        assertThat(ErrorCode.TIMEOUT.isRetryable).isTrue()
+        assertThat(ErrorCode.RATE_LIMITED.isRetryable).isTrue()
+
+        assertThat(ErrorCode.INVALID_URL.isRetryable).isFalse()
+        assertThat(ErrorCode.CORRUPT_MEDIA.isRetryable).isFalse()
+        assertThat(ErrorCode.INSUFFICIENT_STORAGE.isRetryable).isFalse()
+        assertThat(ErrorCode.UNAUTHORIZED.isRetryable).isFalse()
+        assertThat(ErrorCode.CANCELLED.isRetryable).isFalse()
     }
 
     @Test
-    fun `Error contains message`() {
-        val result: FsxResult<String> = FsxResult.Error("failed")
-        assertThat(result.isError).isTrue()
-        assertThat(result.getOrNull()).isNull()
+    fun `exception mapping classifies network timeout permission and storage errors`() {
+        assertThat(UnknownHostException("offline").toFsxError().code).isEqualTo(ErrorCode.NETWORK_ERROR)
+        assertThat(SocketTimeoutException("slow").toFsxError().code).isEqualTo(ErrorCode.TIMEOUT)
+        assertThat(SecurityException("denied").toFsxError().code).isEqualTo(ErrorCode.PERMISSION_DENIED)
+        assertThat(IOException("ENOSPC no space left").toFsxError().code).isEqualTo(ErrorCode.INSUFFICIENT_STORAGE)
+        assertThat(IllegalArgumentException("Invalid HTTPS url").toFsxError().code).isEqualTo(ErrorCode.INVALID_URL)
     }
 
     @Test
-    fun `map transforms success value`() {
-        val result = FsxResult.Success(42).map { it * 2 }
-        assertThat(result.getOrNull()).isEqualTo(84)
+    fun `runCatchingFsx rethrows CancellationException`() {
+        assertThrows<CancellationException> {
+            runBlocking {
+                runCatchingFsx<String> { throw CancellationException("cancelled") }
+            }
+        }
     }
 
     @Test
-    fun `map preserves error`() {
-        val error = FsxResult.Error("fail")
-        val result = error.map { 42 }
-        assertThat(result.isError).isTrue()
-    }
-
-    @Test
-    fun `getOrDefault returns default on error`() {
-        val result: FsxResult<Int> = FsxResult.Error("fail")
-        assertThat(result.getOrDefault(99)).isEqualTo(99)
-    }
-
-    @Test
-    fun `runCatchingFsx catches exceptions`() = runTest {
-        val result = runCatchingFsx<Int> { throw IllegalStateException("boom") }
-        assertThat(result.isError).isTrue()
-        assertThat((result as FsxResult.Error).message).isEqualTo("boom")
-    }
-
-    @Test
-    fun `runCatchingFsx returns success`() = runTest {
-        val result = runCatchingFsx { 42 }
-        assertThat(result.getOrNull()).isEqualTo(42)
+    fun `getOrDefault returns data on Success and default on Error`() {
+        assertThat(FsxResult.Success(42).getOrDefault(0)).isEqualTo(42)
+        assertThat(FsxResult.Error("fail", code = ErrorCode.NETWORK_ERROR).getOrDefault(0)).isEqualTo(0)
+        assertThat(FsxResult.Error("", code = ErrorCode.PROVIDER_UNAVAILABLE).userMessage()).isNotEmpty()
     }
 }

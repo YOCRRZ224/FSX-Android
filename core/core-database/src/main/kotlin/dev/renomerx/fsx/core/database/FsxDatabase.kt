@@ -10,21 +10,21 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import dev.renomerx.fsx.core.database.dao.AlbumDao
 import dev.renomerx.fsx.core.database.dao.ArtistDao
+import dev.renomerx.fsx.core.database.dao.DownloadJobDao
 import dev.renomerx.fsx.core.database.dao.HistoryDao
 import dev.renomerx.fsx.core.database.dao.LyricsCacheDao
 import dev.renomerx.fsx.core.database.dao.PlaylistDao
 import dev.renomerx.fsx.core.database.dao.QueueDao
-import dev.renomerx.fsx.core.database.dao.DownloadJobDao
 import dev.renomerx.fsx.core.database.dao.SongDao
 import dev.renomerx.fsx.core.database.entity.AlbumEntity
 import dev.renomerx.fsx.core.database.entity.ArtistEntity
+import dev.renomerx.fsx.core.database.entity.DownloadJobEntity
 import dev.renomerx.fsx.core.database.entity.LyricsCacheEntity
 import dev.renomerx.fsx.core.database.entity.PlayHistoryEntity
 import dev.renomerx.fsx.core.database.entity.PlaylistEntity
 import dev.renomerx.fsx.core.database.entity.PlaylistSongEntity
 import dev.renomerx.fsx.core.database.entity.QueueItemEntity
 import dev.renomerx.fsx.core.database.entity.QueueStateEntity
-import dev.renomerx.fsx.core.database.entity.DownloadJobEntity
 import dev.renomerx.fsx.core.database.entity.SongEntity
 
 @Database(
@@ -40,7 +40,7 @@ import dev.renomerx.fsx.core.database.entity.SongEntity
         DownloadJobEntity::class,
         LyricsCacheEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class FsxDatabase : RoomDatabase() {
@@ -64,7 +64,9 @@ abstract class FsxDatabase : RoomDatabase() {
                     context.applicationContext,
                     FsxDatabase::class.java,
                     "fsx_database",
-                ).fallbackToDestructiveMigration().build()
+                )
+                    .addMigrations(*FsxDatabaseMigrations.ALL_MIGRATIONS)
+                    .build()
                 INSTANCE = instance
                 instance
             }

@@ -116,7 +116,7 @@ compose = [
 media3   = ["media3-exoplayer", "media3-session", "media3-ui", "media3-common", "media3-extractor"]
 room     = ["room-runtime", "room-ktx"]
 ktor     = ["ktor-client-core", "ktor-client-okhttp", "ktor-client-content-negotiation", "ktor-serialization-json"]
-testing  = ["junit5-api", "junit5-params", "mockk", "turbine", "truth", "kotlinx-coroutines-test"]
+testing  = ["junit5-api", "junit5-params", "junit5-engine", "mockk", "turbine", "truth", "kotlinx-coroutines-test"]
 
 [plugins]
 android-application     = { id = "com.android.application",                   version.ref = "agp"    }

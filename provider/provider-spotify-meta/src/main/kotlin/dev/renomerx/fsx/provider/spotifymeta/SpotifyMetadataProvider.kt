@@ -2,151 +2,290 @@
  * Copyright (C) 2024 Renomerx
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Spotify Metadata Provider — METADATA AND DISCOVERY ONLY.
+ * Spotify Metadata Provider — METADATA AND LINK IDENTIFICATION ONLY.
  *
- * LEGAL NOTICE:
- *   This provider uses the official Spotify Web API (api.spotify.com)
- *   for catalog search and metadata resolution ONLY.
- *
- *   Spotify ToS explicitly PROHIBITS:
- *     - Downloading or ripping Spotify audio content
- *     - Using unofficial endpoints to obtain audio
- *     - Bypassing Spotify's DRM or stream protection
- *     - Using Spotify metadata to facilitate downloads from other sources
- *
- *   This provider therefore sets:
- *     canStream   = false
- *     canDownload = false
- *     streamUrl   = null
- *     downloadUrl = null
- *
- *   Spotify results show metadata/artwork only.
- *   Actions: "Open in Spotify", "Add to FSX Playlist", "Match on Jamendo"
- *
- * AUTHENTICATION:
- *   Uses Spotify Client Credentials flow (no user login required for search).
- *   Set SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET in local.properties.
- *   Without credentials, this provider returns isConfigured=false gracefully.
+ * SECURITY & LEGAL NOTICE:
+ *   - No OAuth client_secret is embedded in source code or APKs.
+ *   - Spotify track URLs (open.spotify.com/track/<id> or spotify:track:<id>) are
+ *     identified via Spotify's official public oEmbed endpoint when no authenticated
+ *     API token is supplied, OR via official Web API when an authorized access token
+ *     (e.g. PKCE user auth / backend broker) is injected.
+ *   - canStream = false, canDownload = false, streamUrl = null, downloadUrl = null ALWAYS.
  */
 package dev.renomerx.fsx.provider.spotifymeta
 
+import dev.renomerx.fsx.core.common.result.ErrorCode
 import dev.renomerx.fsx.core.common.result.FsxResult
 import dev.renomerx.fsx.core.common.result.runCatchingFsx
 import dev.renomerx.fsx.core.provider.AudioQuality
-import dev.renomerx.fsx.core.provider.MusicProvider
+import dev.renomerx.fsx.core.provider.AudioSourceProvider
+import dev.renomerx.fsx.core.provider.ExternalTrackIdentifier
+import dev.renomerx.fsx.core.provider.ProviderAvailability
+import dev.renomerx.fsx.core.provider.ProviderCapabilities
+import dev.renomerx.fsx.core.provider.ProviderCapability
 import dev.renomerx.fsx.core.provider.ProviderType
 import dev.renomerx.fsx.core.provider.RemoteAlbum
 import dev.renomerx.fsx.core.provider.RemoteArtist
 import dev.renomerx.fsx.core.provider.RemoteSearchResults
 import dev.renomerx.fsx.core.provider.RemoteTrack
+import dev.renomerx.fsx.core.provider.SpotifyLinkParser
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
-import io.ktor.client.request.post
-import io.ktor.client.request.setBody
-import io.ktor.http.ContentType
-import io.ktor.http.contentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import timber.log.Timber
+import java.io.Closeable
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * Runtime authorization config for Spotify Web API catalog search.
+ * Public-client flows (PKCE or backend token broker) should supply [accessTokenProvider]
+ * rather than embedding an OAuth client secret inside a distributable APK.
+ */
+data class SpotifyAuthConfig(
+    val accessTokenProvider: (suspend () -> String?)? = null,
+)
+
 @Singleton
-class SpotifyMetadataProvider @Inject constructor() : MusicProvider {
+class SpotifyMetadataProvider internal constructor(
+    private val authConfig: SpotifyAuthConfig,
+    private val client: HttpClient,
+) : AudioSourceProvider, Closeable {
+
+    @Inject
+    constructor() : this(
+        authConfig = SpotifyAuthConfig(),
+        client = createDefaultClient(),
+    )
 
     override val providerType     = ProviderType.SPOTIFY
     override val displayName      = "Spotify"
-    override val supportsSearch   = true
-    override val supportsStream   = false  // NEVER — Spotify ToS
-    override val supportsDownload = false  // NEVER — Spotify ToS
+    override val supportsSearch: Boolean get() = hasWebApiTokenProvider
+    override val supportsStream   = false // NEVER — Spotify ToS
+    override val supportsDownload = false // NEVER — Spotify ToS
 
-    // Set these in local.properties: spotify.client_id and spotify.client_secret
-    // Without credentials, provider is gracefully disabled
-    private val clientId     = ""  // Set via BuildConfig in production
-    private val clientSecret = ""  // Set via BuildConfig in production
+    private val hasWebApiTokenProvider: Boolean
+        get() = authConfig.accessTokenProvider != null
 
-    override val isConfigured = clientId.isNotBlank() && clientSecret.isNotBlank()
+    // Public Spotify oEmbed track link identification works without secrets,
+    // while Web API search requires an authorized runtime token.
+    override val isConfigured: Boolean = true
 
-    private val client = HttpClient(OkHttp) {
-        install(ContentNegotiation) {
-            json(Json { ignoreUnknownKeys = true; isLenient = true })
+    override val capabilities: ProviderCapabilities
+        get() = ProviderCapabilities(
+            capabilities = buildSet {
+                add(ProviderCapability.LINK_RESOLUTION)
+                add(ProviderCapability.METADATA_ENRICHMENT)
+                if (hasWebApiTokenProvider) {
+                    add(ProviderCapability.SEARCH_TRACKS)
+                    add(ProviderCapability.SEARCH_ALBUMS)
+                    add(ProviderCapability.SEARCH_ARTISTS)
+                    add(ProviderCapability.ISRC_LOOKUP)
+                }
+            },
+            requiresAuthentication = hasWebApiTokenProvider,
+            requiresUserAuthorization = false,
+            notes = "Public oEmbed identifies Spotify track links without secrets; search/ISRC requires authorized Web API token.",
+        )
+
+    companion object {
+        private fun createDefaultClient(): HttpClient = HttpClient(OkHttp) {
+            install(HttpTimeout) {
+                requestTimeoutMillis = 12_000
+                connectTimeoutMillis = 6_000
+                socketTimeoutMillis = 12_000
+            }
+            install(ContentNegotiation) {
+                json(Json { ignoreUnknownKeys = true; isLenient = true })
+            }
         }
     }
 
-    private var accessToken: String? = null
-    private var tokenExpiry: Long    = 0L
-
-    private suspend fun ensureToken(): String {
-        val now = System.currentTimeMillis()
-        if (accessToken != null && now < tokenExpiry) return accessToken!!
-
-        val response: SpotifyTokenResponse = client.post("https://accounts.spotify.com/api/token") {
-            contentType(ContentType.Application.FormUrlEncoded)
-            setBody("grant_type=client_credentials&client_id=$clientId&client_secret=$clientSecret")
-        }.body()
-
-        accessToken = response.access_token
-        tokenExpiry = now + (response.expires_in * 1000L) - 30_000L
-        return accessToken!!
+    override suspend fun availability(): ProviderAvailability {
+        return ProviderAvailability.Available
     }
 
     override suspend fun search(query: String, offset: Int, limit: Int): FsxResult<RemoteSearchResults> {
-        if (!isConfigured) {
-            Timber.w("Spotify not configured — returning empty results")
-            return FsxResult.Success(RemoteSearchResults(provider = ProviderType.SPOTIFY, query = query))
+        val parsed = SpotifyLinkParser.parse(query)
+        if (parsed is ExternalTrackIdentifier.SpotifyTrack) {
+            return when (val single = resolveIdentifier(parsed)) {
+                is FsxResult.Success -> FsxResult.Success(
+                    RemoteSearchResults(
+                        tracks = listOf(single.data),
+                        provider = ProviderType.SPOTIFY,
+                        query = query,
+                    )
+                )
+                is FsxResult.Error -> single
+                is FsxResult.Loading -> FsxResult.Loading
+            }
         }
-        return runCatchingFsx {
-            val token = ensureToken()
-            val response: SpotifySearchResponse = client.get("https://api.spotify.com/v1/search") {
+
+        val token = authConfig.accessTokenProvider?.invoke()?.takeIf { it.isNotBlank() }
+        if (token == null) {
+            Timber.d("Spotify Web API token absent; paste a Spotify track link for metadata identification")
+            return FsxResult.Error(
+                message = "Spotify catalog search requires a configured authorized token. Paste a Spotify track link instead.",
+                code = ErrorCode.UNAUTHORIZED,
+            )
+        }
+
+        return safeCall {
+            val httpResp = client.get("https://api.spotify.com/v1/search") {
                 header("Authorization", "Bearer $token")
                 parameter("q",      query)
                 parameter("type",   "track,album,artist")
-                parameter("limit",  limit)
-                parameter("offset", offset)
-            }.body()
-
+                parameter("limit",  limit.coerceIn(1, 50))
+                parameter("offset", offset.coerceAtLeast(0))
+            }
+            if (!httpResp.status.isSuccess()) {
+                val err = when (httpResp.status) {
+                    HttpStatusCode.Unauthorized -> ErrorCode.UNAUTHORIZED
+                    HttpStatusCode.TooManyRequests -> ErrorCode.RATE_LIMITED
+                    else -> ErrorCode.PROVIDER_UNAVAILABLE
+                }
+                throw SpotifyApiException("Spotify search HTTP ${httpResp.status.value}", err)
+            }
+            val response: SpotifySearchResponse = httpResp.body()
             val tracks = response.tracks?.items?.map { it.toRemoteTrack() } ?: emptyList()
             val albums = response.albums?.items?.map { it.toRemoteAlbum() } ?: emptyList()
             val artists = response.artists?.items?.map { it.toRemoteArtist() } ?: emptyList()
 
-            Timber.d("Spotify search '$query': ${tracks.size} tracks, ${albums.size} albums, ${artists.size} artists")
-
             RemoteSearchResults(
-                tracks    = tracks,
-                albums    = albums,
-                artists   = artists,
-                provider  = ProviderType.SPOTIFY,
-                query     = query,
-                hasMore   = (response.tracks?.next != null),
+                tracks     = tracks,
+                albums     = albums,
+                artists    = artists,
+                provider   = ProviderType.SPOTIFY,
+                query      = query,
+                hasMore    = (response.tracks?.next != null),
                 nextOffset = offset + limit,
             )
         }
     }
 
-    override suspend fun resolveTrack(trackId: String): FsxResult<RemoteTrack> {
-        if (!isConfigured) return FsxResult.Error("Spotify not configured")
-        return runCatchingFsx {
-            val token = ensureToken()
-            val track: SpotifyTrack = client.get("https://api.spotify.com/v1/tracks/$trackId") {
-                header("Authorization", "Bearer $token")
-            }.body()
-            track.toRemoteTrack()
+    override suspend fun resolveIdentifier(identifier: ExternalTrackIdentifier): FsxResult<RemoteTrack> {
+        return when (identifier) {
+            is ExternalTrackIdentifier.SpotifyTrack -> resolveTrack(identifier.trackId)
+            else -> FsxResult.Error(
+                message = "Spotify metadata provider supports Spotify track URLs/IDs.",
+                code = ErrorCode.UNSUPPORTED_TRACK,
+            )
         }
     }
 
-    // THESE ALWAYS RETURN ERROR — Spotify does not permit stream/download via API
+    override suspend fun resolveTrack(trackId: String): FsxResult<RemoteTrack> {
+        val cleanId = when (val parsed = SpotifyLinkParser.parse(trackId)) {
+            is ExternalTrackIdentifier.SpotifyTrack -> parsed.trackId
+            else -> trackId.trim()
+        }
+        if (cleanId.isEmpty()) {
+            return FsxResult.Error("Spotify track ID is blank", code = ErrorCode.INVALID_FORMAT)
+        }
+
+        val token = authConfig.accessTokenProvider?.invoke()?.takeIf { it.isNotBlank() }
+        if (token != null) {
+            val apiResult = safeCall {
+                val httpResp = client.get("https://api.spotify.com/v1/tracks/$cleanId") {
+                    header("Authorization", "Bearer $token")
+                }
+                if (!httpResp.status.isSuccess()) {
+                    throw SpotifyApiException(
+                        "Spotify track lookup failed (${httpResp.status.value})",
+                        if (httpResp.status == HttpStatusCode.NotFound) ErrorCode.FILE_NOT_FOUND else ErrorCode.PROVIDER_UNAVAILABLE,
+                    )
+                }
+                httpResp.body<SpotifyTrack>().toRemoteTrack()
+            }
+            if (apiResult is FsxResult.Success) return apiResult
+        }
+
+        // Public Spotify oEmbed endpoint — zero secrets required, lawful track identification
+        return safeCall {
+            val canonicalUrl = "https://open.spotify.com/track/$cleanId"
+            val httpResp = client.get("https://open.spotify.com/oembed") {
+                parameter("url", canonicalUrl)
+            }
+            if (!httpResp.status.isSuccess()) {
+                val code = when (httpResp.status) {
+                    HttpStatusCode.NotFound -> ErrorCode.FILE_NOT_FOUND
+                    HttpStatusCode.TooManyRequests -> ErrorCode.RATE_LIMITED
+                    else -> ErrorCode.PROVIDER_UNAVAILABLE
+                }
+                throw SpotifyApiException("Spotify oEmbed HTTP ${httpResp.status.value}", code)
+            }
+            val oembed: SpotifyOEmbedResponse = httpResp.body()
+            val (parsedTitle, parsedArtist) = parseOEmbedTitle(oembed.title)
+            RemoteTrack(
+                id          = cleanId,
+                title       = parsedTitle,
+                artist      = parsedArtist,
+                album       = null,
+                albumArtist = null,
+                artworkUrl  = oembed.thumbnail_url?.takeIf { it.startsWith("https://") },
+                duration    = null,
+                year        = null,
+                genre       = null,
+                isrc        = null,
+                externalUrl = canonicalUrl,
+                provider    = ProviderType.SPOTIFY,
+                canStream   = false,
+                canDownload = false,
+                streamUrl   = null,
+                downloadUrl = null,
+                quality     = AudioQuality.UNKNOWN,
+                fileFormat  = null,
+                attribution = "\"$parsedTitle\" — Identified via Spotify metadata",
+            )
+        }
+    }
+
     override suspend fun getStreamUrl(trackId: String): FsxResult<String> =
-        FsxResult.Error("Spotify does not permit streaming through third-party apps. Open in Spotify app instead.")
+        FsxResult.Error(
+            "Spotify does not permit streaming through third-party apps. Open in Spotify instead.",
+            code = ErrorCode.UNSUPPORTED_TRACK,
+        )
 
     override suspend fun getDownloadUrl(trackId: String): FsxResult<String> =
-        FsxResult.Error("Spotify does not permit downloading content. This is prohibited by Spotify Terms of Service.")
+        FsxResult.Error(
+            "Spotify does not permit downloading audio content.",
+            code = ErrorCode.UNSUPPORTED_TRACK,
+        )
+
+    private suspend fun <T> safeCall(block: suspend () -> T): FsxResult<T> {
+        return try {
+            FsxResult.Success(block())
+        } catch (e: SpotifyApiException) {
+            FsxResult.Error(message = e.message ?: "Spotify API error", cause = e, code = e.code)
+        } catch (e: Exception) {
+            runCatchingFsx { throw e }
+        }
+    }
+
+    private fun parseOEmbedTitle(raw: String): Pair<String, String> {
+        val clean = raw.trim().ifBlank { "Unknown Track" }
+        // Spotify oEmbed typically returns "Title" (or occasionally "Title - Artist" / "Title · Artist")
+        val sep = when {
+            " · " in clean -> " · "
+            " - " in clean -> " - "
+            else -> null
+        }
+        return if (sep != null) {
+            val parts = clean.split(sep, limit = 2)
+            parts[0].trim() to parts.getOrNull(1)?.trim().orEmpty().ifBlank { "Spotify Artist" }
+        } else {
+            clean to "Spotify Artist"
+        }
+    }
 
     private fun SpotifyTrack.toRemoteTrack() = RemoteTrack(
         id          = id,
@@ -171,31 +310,42 @@ class SpotifyMetadataProvider @Inject constructor() : MusicProvider {
     )
 
     private fun SpotifyAlbum.toRemoteAlbum() = RemoteAlbum(
-        id         = id,
-        name       = name,
-        artist     = artists.joinToString(", ") { it.name },
-        artworkUrl = images?.maxByOrNull { it.width ?: 0 }?.url,
-        year       = release_date?.take(4)?.toIntOrNull(),
-        trackCount = total_tracks,
-        provider   = ProviderType.SPOTIFY,
+        id          = id,
+        name        = name,
+        artist      = artists.joinToString(", ") { it.name },
+        artworkUrl  = images?.maxByOrNull { it.width ?: 0 }?.url,
+        year        = release_date?.take(4)?.toIntOrNull(),
+        trackCount  = total_tracks,
+        provider    = ProviderType.SPOTIFY,
         externalUrl = external_urls?.spotify,
     )
 
     private fun SpotifyArtistItem.toRemoteArtist() = RemoteArtist(
-        id         = id,
-        name       = name,
-        artworkUrl = images?.maxByOrNull { it.width ?: 0 }?.url,
-        provider   = ProviderType.SPOTIFY,
+        id          = id,
+        name        = name,
+        artworkUrl  = images?.maxByOrNull { it.width ?: 0 }?.url,
+        provider    = ProviderType.SPOTIFY,
         externalUrl = external_urls?.spotify,
     )
+
+    override fun close() {
+        client.close()
+    }
 }
+
+private class SpotifyApiException(
+    message: String,
+    val code: ErrorCode,
+) : Exception(message)
 
 // ── Spotify API models ─────────────────────────────────────────────
 
-@Serializable data class SpotifyTokenResponse(
-    val access_token: String = "",
-    val token_type  : String = "",
-    val expires_in  : Int    = 3600,
+@Serializable
+data class SpotifyOEmbedResponse(
+    val title: String = "",
+    val thumbnail_url: String? = null,
+    val provider_name: String = "Spotify",
+    val type: String = "rich",
 )
 
 @Serializable data class SpotifySearchResponse(

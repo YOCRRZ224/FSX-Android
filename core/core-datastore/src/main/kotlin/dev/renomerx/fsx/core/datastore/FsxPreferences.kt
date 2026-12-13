@@ -82,4 +82,16 @@ interface FsxPreferences {
 
     val hasCompletedOnboarding: Flow<Boolean>
     suspend fun setOnboardingCompleted()
+
+    val lowPowerRendering: Flow<Boolean>
+    suspend fun setLowPowerRendering(enabled: Boolean)
+
+    val reducedMotion: Flow<Boolean>
+    suspend fun setReducedMotion(enabled: Boolean)
+
+    val maxDownloadSizeMb: Flow<Int>
+    suspend fun setMaxDownloadSizeMb(limitMb: Int)
+
+    val spotidownCandidateEnabled: Flow<Boolean>
+    suspend fun setSpotidownCandidateEnabled(enabled: Boolean)
 }

@@ -27,6 +27,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,6 +75,13 @@ fun FsxApp(modifier: Modifier = Modifier) {
     val artworkColors   by playerViewModel.artworkColors.collectAsStateWithLifecycle()
 
     var showFullPlayer by remember { mutableStateOf(false) }
+
+    DisposableEffect(showFullPlayer) {
+        playerViewModel.setVisualizerActive(showFullPlayer)
+        onDispose {
+            if (showFullPlayer) playerViewModel.setVisualizerActive(false)
+        }
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         Scaffold(
@@ -154,7 +162,12 @@ fun FsxApp(modifier: Modifier = Modifier) {
                     )
                 }
                 composable("playlists") {
-                    PlaylistsScreen()
+                    PlaylistsScreen(
+                        onPlaySongs = { songs, index ->
+                            playerViewModel.playQueue(songs, index)
+                            showFullPlayer = true
+                        },
+                    )
                 }
             }
         }

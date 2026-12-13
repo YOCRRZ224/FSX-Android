@@ -33,19 +33,15 @@ class LiquidVisualizerAlgorithmTest {
         }
 
         @Test fun `bassMovingAverage starts at zero`() {
-            assertThat(state.bassMovingAverage).isEqualTo(0f)
+            assertThat(state.currentMovingAverage).isEqualTo(0f)
         }
 
-        @Test fun `globScale starts at 1_06 matching FSX`() {
-            // FSX: globScale = 1.06 + currentBass * 0.34
-            // At currentBass=0: globScale = 1.06
-            assertThat(state.globScale).isWithin(0.001f).of(1.06f)
+        @Test fun `globScale starts at 1_0 matching calm idle`() {
+            assertThat(state.globScale).isWithin(0.001f).of(1.0f)
         }
 
-        @Test fun `globAlpha starts at 0_75 matching FSX`() {
-            // FSX: globAlpha = 0.75 + currentBass * 0.25
-            // At currentBass=0: globAlpha = 0.75
-            assertThat(state.globAlpha).isWithin(0.001f).of(0.75f)
+        @Test fun `globAlpha starts at 0_55 matching calm idle`() {
+            assertThat(state.globAlpha).isWithin(0.001f).of(0.55f)
         }
 
         @Test fun `blob radii start at baseR div 100`() {
@@ -64,15 +60,10 @@ class LiquidVisualizerAlgorithmTest {
 
     @Nested inner class MovingAverage {
 
-        @Test fun `moving average updates correctly (0_94 decay + 0_06 new)`() {
-            // FSX: bassMovingAverage = prev * 0.94 + rawBass * 0.06
-            // With rawBass = 100:
-            // After 1 update: 0 * 0.94 + 100 * 0.06 = 6.0
+        @Test fun `moving average updates correctly (0_97 decay + 0_03 new)`() {
             val fft = ByteArray(256) { i -> if (i in 1..8) 100.toByte() else 0.toByte() }
             state.updateFft(fft)
-            // Moving average should be approximately 6.0 (100 * 0.06)
-            assertThat(state.bassMovingAverage).isGreaterThan(0f)
-            assertThat(state.bassMovingAverage).isLessThan(100f)
+            assertThat(state.currentMovingAverage).isWithin(0.01f).of(3.0f)
         }
 
         @Test fun `null FFT data does not crash`() {
@@ -150,23 +141,22 @@ class LiquidVisualizerAlgorithmTest {
             assertThat(anyChanged).isTrue()
         }
 
-        @Test fun `globScale matches FSX formula after tick with bass`() {
-            // Drive bass up
+        @Test fun `globScale scales smoothly with smoothedBass after tick`() {
             val fft = ByteArray(256) { i -> if (i in 1..8) 120.toByte() else 0.toByte() }
             repeat(20) { state.updateFft(fft) }
             state.tick(0.016f)
 
-            val expected = 1.06f + state.currentBass * 0.34f
-            assertThat(state.globScale).isWithin(0.01f).of(expected)
+            val expected = 1.0f + state.smoothedBass * 0.08f
+            assertThat(state.globScale).isWithin(0.005f).of(expected)
         }
 
-        @Test fun `globAlpha matches FSX formula after tick with bass`() {
+        @Test fun `globAlpha scales smoothly with smoothedBass after tick`() {
             val fft = ByteArray(256) { i -> if (i in 1..8) 120.toByte() else 0.toByte() }
             repeat(20) { state.updateFft(fft) }
             state.tick(0.016f)
 
-            val expected = 0.75f + state.currentBass * 0.25f
-            assertThat(state.globAlpha).isWithin(0.01f).of(expected)
+            val expected = 0.55f + state.smoothedBass * 0.25f
+            assertThat(state.globAlpha).isWithin(0.005f).of(expected)
         }
 
         @Test fun `blob radii stay within reasonable bounds after many ticks`() {
@@ -234,9 +224,9 @@ class LiquidVisualizerAlgorithmTest {
             state.reset()
 
             assertThat(state.currentBass).isEqualTo(0f)
-            assertThat(state.bassMovingAverage).isEqualTo(0f)
-            assertThat(state.globScale).isWithin(0.001f).of(1.06f)
-            assertThat(state.globAlpha).isWithin(0.001f).of(0.75f)
+            assertThat(state.currentMovingAverage).isEqualTo(0f)
+            assertThat(state.globScale).isWithin(0.001f).of(1.0f)
+            assertThat(state.globAlpha).isWithin(0.001f).of(0.55f)
         }
     }
 }

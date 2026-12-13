@@ -12,8 +12,9 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 
-const val BLOB_POINTS   = 8
-const val BASE_RADIUS   = 50f
+const val BLOB_POINTS = 8
+const val BASE_RADIUS = 50f
+const val BASE_RADIUS_FRACTION = BASE_RADIUS / 100f
 
 /**
  * FSX Liquid Visualizer — CALM, BREATHING, CONTROLLED.
@@ -30,11 +31,15 @@ class LiquidVisualizerState {
     var currentBass       by mutableFloatStateOf(0f)
     var smoothedBass      by mutableFloatStateOf(0f)
     var isPlaying         by mutableStateOf(false)
-    var tintColor         by mutableIntStateOf(android.graphics.Color.argb(255, 80, 160, 255))
+    var tintColor         by mutableIntStateOf(0xFF50A0FF.toInt())
     var globScale         by mutableFloatStateOf(1.0f)
-    var globAlpha         by mutableFloatStateOf(0.7f)
+    var globAlpha         by mutableFloatStateOf(0.55f)
     var frameCounter      by mutableLongStateOf(0L)
         private set
+
+    val bassEnergy: Float get() = currentBass
+    val animTime: Float get() = elapsedMs
+    val currentMovingAverage: Float get() = bassMovingAverage
 
     val blobRadii = FloatArray(BLOB_POINTS) { BASE_RADIUS / 100f }
 
@@ -43,7 +48,13 @@ class LiquidVisualizerState {
     private var displayBass       = 0f  // ultra-smoothed for display
 
     fun updateFft(fft: ByteArray?) {
-        if (fft == null || fft.size < 10) return
+        if (fft == null || fft.size < 10) {
+            // Smoothly decay energy when audio stops or FFT data is unavailable
+            currentBass *= 0.94f
+            displayBass += (currentBass - displayBass) * 0.08f
+            smoothedBass = displayBass
+            return
+        }
 
         // Extract bass energy from bins 1..8
         var kickSum = 0f

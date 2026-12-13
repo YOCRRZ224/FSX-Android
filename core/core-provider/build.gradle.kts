@@ -27,4 +27,7 @@ dependencies {
     implementation(project(":core:core-common"))
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
+
+    testImplementation(libs.bundles.testing)
+    testImplementation(libs.junit5.engine)
 }

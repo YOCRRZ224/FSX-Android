@@ -14,26 +14,31 @@ import timber.log.Timber
 
 class MediaScanWorker(
     context: Context,
-    params : WorkerParameters,
+    params: WorkerParameters,
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
         return try {
             Timber.d("MediaScanWorker: starting")
 
-            withContext(Dispatchers.IO) {
+            val result = withContext(Dispatchers.IO) {
                 val db = FsxDatabase.getDatabase(applicationContext)
                 val scanner = MediaStoreScanner(
-                    context   = applicationContext,
-                    songDao   = db.songDao(),
-                    albumDao  = db.albumDao(),
+                    context = applicationContext,
+                    songDao = db.songDao(),
+                    albumDao = db.albumDao(),
                     artistDao = db.artistDao(),
+                    database = db,
+                    playlistDao = db.playlistDao(),
                 )
-                // Call the non-suspending version directly
                 scanner.scanSync()
             }
 
-            Timber.d("MediaScanWorker: done")
+            if (result.skippedReason != null) {
+                Timber.w("MediaScanWorker: skipped (${result.skippedReason})")
+            } else {
+                Timber.d("MediaScanWorker: done (${result.songsFound} songs)")
+            }
             Result.success()
         } catch (e: Exception) {
             Timber.e(e, "MediaScanWorker: scan failed")

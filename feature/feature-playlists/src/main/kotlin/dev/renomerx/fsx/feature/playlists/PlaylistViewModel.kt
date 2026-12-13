@@ -3,16 +3,18 @@ package dev.renomerx.fsx.feature.playlists
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dev.renomerx.fsx.core.database.dao.PlaylistDao
-import dev.renomerx.fsx.core.database.dao.SongDao
-import dev.renomerx.fsx.core.database.entity.PlaylistEntity
-import dev.renomerx.fsx.core.database.entity.PlaylistSongEntity
-import dev.renomerx.fsx.core.database.mapper.toDomain
+import dev.renomerx.fsx.core.common.result.FsxResult
 import dev.renomerx.fsx.core.model.Playlist
 import dev.renomerx.fsx.core.model.Song
+import dev.renomerx.fsx.core.scanner.repository.PlaylistRepository
+import dev.renomerx.fsx.core.scanner.repository.SongRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -20,177 +22,112 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 data class PlaylistsUiState(
-    val playlists     : List<Playlist> = emptyList(),
-    val selectedSongs : List<Song>     = emptyList(),
-    val isLoading     : Boolean        = true,
+    val playlists: List<Playlist> = emptyList(),
+    val selectedSongs: List<Song> = emptyList(),
+    val isLoading: Boolean = true,
+    val errorMessage: String? = null,
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class PlaylistViewModel @Inject constructor(
-    private val playlistDao: PlaylistDao,
-    private val songDao    : SongDao,
+    private val playlistRepository: PlaylistRepository,
+    songRepository: SongRepository,
 ) : ViewModel() {
 
-    val uiState: StateFlow<PlaylistsUiState> = playlistDao
-        .getAllPlaylists()
-        .map { entities ->
+    private val _selectedPlaylistId = MutableStateFlow<Long?>(null)
+    private val _errorMessage = MutableStateFlow<String?>(null)
+
+    val uiState: StateFlow<PlaylistsUiState> = playlistRepository
+        .observePlaylists()
+        .map { playlists ->
             PlaylistsUiState(
-                playlists = entities.map { e ->
-                    Playlist(
-                        id            = e.id,
-                        name          = e.name,
-                        description   = e.description,
-                        artworkUri    = e.artworkUri,
-                        songCount     = e.songCount,
-                        totalDuration = e.totalDuration,
-                        createdAt     = e.createdAt,
-                        modifiedAt    = e.modifiedAt,
-                        isSmart       = e.isSmart,
-                        sortOrder     = e.sortOrder,
-                    )
-                },
+                playlists = playlists,
                 isLoading = false,
+                errorMessage = _errorMessage.value,
             )
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PlaylistsUiState())
 
-    // â”€â”€ Playlist songs â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    val allSongs: StateFlow<List<Song>> = songRepository
+        .getAllSongs()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private val _allSongs = MutableStateFlow<List<Song>>(emptyList())
-    val allSongs: StateFlow<List<Song>> = _allSongs
+    val playlistSongs: StateFlow<List<Song>> = _selectedPlaylistId
+        .flatMapLatest { playlistId ->
+            if (playlistId == null) flowOf(emptyList())
+            else playlistRepository.observePlaylistSongs(playlistId)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private val _playlistSongs = MutableStateFlow<List<Song>>(emptyList())
-    val playlistSongs: StateFlow<List<Song>> = _playlistSongs
+    val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
     fun loadAllSongs() {
-        viewModelScope.launch {
-            songDao.getAllSongs().collect { entities ->
-                _allSongs.update { entities.map { it.toDomain() } }
-            }
-        }
+        // Observed reactively via [allSongs]; kept as a no-op for caller compatibility.
     }
 
     fun loadPlaylistSongs(playlistId: Long) {
-        viewModelScope.launch {
-            playlistDao.getPlaylistSongIds(playlistId).collect { ids ->
-                if (ids.isEmpty()) { _playlistSongs.update { emptyList() }; return@collect }
-                val songs = songDao.getSongsByIds(ids).map { it.toDomain() }
-                    .sortedBy { ids.indexOf(it.id) }
-                _playlistSongs.update { songs }
-            }
-        }
+        _selectedPlaylistId.value = playlistId
     }
 
-    // â”€â”€ CRUD â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    fun clearError() {
+        _errorMessage.update { null }
+    }
 
     fun createPlaylist(name: String) {
         viewModelScope.launch {
-            val now = System.currentTimeMillis()
-            playlistDao.insertPlaylist(PlaylistEntity(
-                name = name, description = null, artworkUri = null,
-                createdAt = now, modifiedAt = now,
-            ))
+            handleResult(playlistRepository.createPlaylist(name))
         }
     }
 
     fun deletePlaylist(playlistId: Long) {
         viewModelScope.launch {
-            val entity = playlistDao.getPlaylistById(playlistId) ?: return@launch
-            playlistDao.deletePlaylist(entity)
+            if (_selectedPlaylistId.value == playlistId) {
+                _selectedPlaylistId.value = null
+            }
+            handleResult(playlistRepository.deletePlaylist(playlistId))
         }
     }
 
     fun renamePlaylist(playlistId: Long, newName: String) {
         viewModelScope.launch {
-            val entity = playlistDao.getPlaylistById(playlistId) ?: return@launch
-            playlistDao.updatePlaylist(entity.copy(name = newName, modifiedAt = System.currentTimeMillis()))
+            handleResult(playlistRepository.renamePlaylist(playlistId, newName))
         }
     }
 
     fun addSongToPlaylist(playlistId: Long, songId: Long) {
         viewModelScope.launch {
-            val existing = songDao.getSongsByIds(listOf(songId))
-            if (existing.isEmpty()) return@launch
-
-            // Get current song count for ordering
-            val currentIds = mutableListOf<Long>()
-            playlistDao.getPlaylistSongIds(playlistId).collect { ids -> currentIds.addAll(ids) }
-
-            // Check duplicate
-            if (currentIds.contains(songId)) return@launch
-
-            val orderIndex = currentIds.size
-            playlistDao.insertPlaylistSongs(listOf(
-                PlaylistSongEntity(playlistId = playlistId, songId = songId, orderIndex = orderIndex, addedAt = System.currentTimeMillis())
-            ))
-
-            // Update song count
-            val entity = playlistDao.getPlaylistById(playlistId) ?: return@launch
-            val song   = existing.first().toDomain()
-            playlistDao.updatePlaylist(entity.copy(
-                songCount     = entity.songCount + 1,
-                totalDuration = entity.totalDuration + song.duration,
-                modifiedAt    = System.currentTimeMillis(),
-            ))
-        }
-    }
-
-    fun removeSongFromPlaylist(playlistId: Long, songId: Long) {
-        viewModelScope.launch {
-            playlistDao.removeFromPlaylist(playlistId, songId)
-            val entity = playlistDao.getPlaylistById(playlistId) ?: return@launch
-            val song   = songDao.getSongById(songId)?.toDomain()
-            playlistDao.updatePlaylist(entity.copy(
-                songCount     = (entity.songCount - 1).coerceAtLeast(0),
-                totalDuration = (entity.totalDuration - (song?.duration ?: 0)).coerceAtLeast(0),
-                modifiedAt    = System.currentTimeMillis(),
-            ))
+            handleResult(playlistRepository.addSongToPlaylist(playlistId, songId))
         }
     }
 
     fun addSongsToPlaylist(playlistId: Long, songIds: List<Long>) {
         viewModelScope.launch {
-            val currentIds = mutableListOf<Long>()
-            playlistDao.getPlaylistSongIds(playlistId).collect { ids ->
-                currentIds.clear()
-                currentIds.addAll(ids)
-            }
-            val newSongs = songIds.filter { !currentIds.contains(it) }
-            if (newSongs.isEmpty()) return@launch
+            handleResult(playlistRepository.addSongsToPlaylist(playlistId, songIds))
+        }
+    }
 
-            val entities = newSongs.mapIndexed { i, id ->
-                PlaylistSongEntity(
-                    playlistId = playlistId, songId = id,
-                    orderIndex = currentIds.size + i,
-                    addedAt    = System.currentTimeMillis(),
-                )
-            }
-            playlistDao.insertPlaylistSongs(entities)
+    fun removeSongFromPlaylist(playlistId: Long, songId: Long) {
+        viewModelScope.launch {
+            handleResult(playlistRepository.removeSongFromPlaylist(playlistId, songId))
+        }
+    }
 
-            val songs  = songDao.getSongsByIds(newSongs).map { it.toDomain() }
-            val entity = playlistDao.getPlaylistById(playlistId) ?: return@launch
-            playlistDao.updatePlaylist(entity.copy(
-                songCount     = entity.songCount + songs.size,
-                totalDuration = entity.totalDuration + songs.sumOf { it.duration },
-                modifiedAt    = System.currentTimeMillis(),
-            ))
+    fun reorderPlaylistSongs(playlistId: Long, fromIndex: Int, toIndex: Int) {
+        viewModelScope.launch {
+            handleResult(playlistRepository.reorderPlaylistSongs(playlistId, fromIndex, toIndex))
         }
     }
 
     fun saveQueueAsPlaylist(name: String, songs: List<Song>) {
         viewModelScope.launch {
-            val now = System.currentTimeMillis()
-            val playlistId = playlistDao.insertPlaylist(PlaylistEntity(
-                name = name, description = "Saved from queue",
-                artworkUri = songs.firstOrNull()?.artworkUri,
-                songCount = songs.size,
-                totalDuration = songs.sumOf { it.duration },
-                createdAt = now, modifiedAt = now,
-            ))
-            val entities = songs.mapIndexed { i, s ->
-                PlaylistSongEntity(playlistId = playlistId, songId = s.id, orderIndex = i, addedAt = now)
-            }
-            playlistDao.insertPlaylistSongs(entities)
+            handleResult(playlistRepository.saveQueueAsPlaylist(name, songs))
+        }
+    }
+
+    private fun <T> handleResult(result: FsxResult<T>) {
+        if (result is FsxResult.Error) {
+            _errorMessage.update { result.message }
         }
     }
 }

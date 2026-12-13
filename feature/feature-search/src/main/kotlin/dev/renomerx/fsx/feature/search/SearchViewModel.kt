@@ -9,6 +9,7 @@ import dev.renomerx.fsx.core.model.Song
 import dev.renomerx.fsx.core.scanner.repository.SongRepository
 import dev.renomerx.fsx.core.search.FsxSearchEngine
 import dev.renomerx.fsx.core.search.SearchResults
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 data class SearchUiState(
@@ -44,9 +46,9 @@ class SearchViewModel @Inject constructor(
     private val _query        = MutableStateFlow("")
     private val _recentSearches = MutableStateFlow<List<String>>(emptyList())
 
-    private var allSongs   = listOf<Song>()
-    private var allAlbums  = listOf<Album>()
-    private var allArtists = listOf<Artist>()
+    @Volatile private var allSongs   = listOf<Song>()
+    @Volatile private var allAlbums  = listOf<Album>()
+    @Volatile private var allArtists = listOf<Artist>()
 
     init {
         loadLibrary()
@@ -78,7 +80,9 @@ class SearchViewModel @Inject constructor(
                         return@collectLatest
                     }
                     _uiState.update { it.copy(isSearching = true) }
-                    val results = searchEngine.searchAll(query, allSongs, allAlbums, allArtists)
+                    val results = withContext(Dispatchers.Default) {
+                        searchEngine.searchAll(query, allSongs, allAlbums, allArtists)
+                    }
                     _uiState.update { it.copy(results = results, isSearching = false) }
                 }
         }

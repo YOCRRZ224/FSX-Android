@@ -5,7 +5,6 @@
         <include domain="database" path="fsx_database" />
         <exclude domain="database" path="fsx_database-wal" />
         <exclude domain="database" path="fsx_database-shm" />
-        <exclude domain="file" path="cache/" />
     </cloud-backup>
     <device-transfer>
         <include domain="sharedpref" path="." />

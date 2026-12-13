@@ -59,6 +59,12 @@ data class Song(
     val isFavorite: Boolean,
     val favoriteDate: Long?,
     val isHidden: Boolean,
+    val volumeName: String? = null,
+    val relativePath: String? = null,
+    val isAvailable: Boolean = true,
+    val lastSeenAt: Long = 0L,
+    val sourceProvider: String? = null,
+    val sourceTrackId: String? = null,
 ) {
     val displayArtist: String
         get() = if (artists.size > 1) artists.joinToString(", ") else artist
